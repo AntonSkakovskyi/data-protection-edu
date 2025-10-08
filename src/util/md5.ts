@@ -35,29 +35,34 @@ function getCurrentIndex(i: number){
     }
 }
 
-const state = {
-    A: 0x67452301,
-    B: 0xEFCDAB89,
-    C: 0x98BADCFE,
-    D: 0x10325476
-};
+const A = 0x67452301;
+const B = 0xefcdab89;
+const C = 0x98badcfe;
+const D = 0x10325476;
 
-const K: number[] = Array.from({length: 64}, (_, i) =>
-    Math.floor(Math.abs(Math.sin(i + 1)) * 2 ** 32) >>> 0
-);
+const K = new Uint32Array([
+    0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,
+    0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,
+    0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,
+    0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,
+    0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,
+    0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,
+    0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,
+    0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391
+]);
 
-const r: number[] = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
-];
+const r = new Uint8Array([
+    7,12,17,22, 7,12,17,22, 7,12,17,22, 7,12,17,22,
+    5, 9,14,20, 5, 9,14,20, 5, 9,14,20, 5, 9,14,20,
+    4,11,16,23, 4,11,16,23, 4,11,16,23, 4,11,16,23,
+    6,10,15,21, 6,10,15,21, 6,10,15,21, 6,10,15,21
+]);
 
 export function getHashOfMessage(message: string){
     const preparedMessage = prepareMessage(message);
     const message512Blocks =  splitInto32BitWords(preparedMessage);
 
-    let result = {...state};
+    let result = {A, B, C, D};
 
     for(let block of message512Blocks){
         result = MD5(result, block);
@@ -66,18 +71,24 @@ export function getHashOfMessage(message: string){
     return toHexString(result);
 }
 
-export function prepareMessage(message: string){
-    const messageInBits = stringToBits(message)
+export function prepareMessage(message: string) {
+    const encoder = new TextEncoder();
+    const messageBytes = encoder.encode(message);
+    const bitLen = messageBytes.length * 8;
 
-    let preparedMessage = messageInBits + '1'
+    // +1 байт для '1', паддінг до 56 mod 64, +8 байт для довжини
+    const padLen = (56 - (messageBytes.length + 1) % 64 + 64) % 64;
+    const totalLen = messageBytes.length + 1 + padLen + 8;
+    const buffer = new Uint8Array(totalLen);
+    buffer.set(messageBytes);
+    buffer[messageBytes.length] = 0x80; // додаємо '1' біт
 
-    while((preparedMessage.length % 512) !== 448){
-        preparedMessage += '0'
-    }
+    // додаємо довжину у бітах (little-endian)
+    const dv = new DataView(buffer.buffer);
+    dv.setUint32(totalLen - 8, bitLen >>> 0, true);
+    dv.setUint32(totalLen - 4, Math.floor(bitLen / 2 ** 32), true);
 
-    const lengthInBits = numberToBitsLittleEndian(messageInBits.length);
-
-    return preparedMessage + lengthInBits
+    return buffer;
 }
 
 function stringToBits(str: string): string {
@@ -103,66 +114,46 @@ function numberToBitsLittleEndian(value: number): string {
     return bytes.join("");
 }
 
-function splitInto32BitWords(bits: string): number[][] {
+function splitInto32BitWords(buffer: Uint8Array): number[][] {
     const blocks: number[][] = [];
+    const dv = new DataView(buffer.buffer);
 
-    for (let i = 0; i < bits.length; i += 512) {
-        const blockBits = bits.slice(i, i + 512);
+    for (let i = 0; i < buffer.length; i += 64) {
         const words: number[] = [];
-
-        for (let j = 0; j < 512; j += 32) {
-            const wordBits = blockBits.slice(j, j + 32);
-
-            let word = 0;
-            for (let k = 0; k < 4; k++) {
-                const byteBits = wordBits.slice(k * 8, (k + 1) * 8);
-                const byte = parseInt(byteBits, 2);
-                word |= (byte << (k * 8));
-            }
-
-            words.push(word >>> 0);
+        for (let j = 0; j < 64; j += 4) {
+            words.push(dv.getUint32(i + j, true));
         }
-
         blocks.push(words);
     }
-
     return blocks;
 }
 
 
-function MD5(state: State, words: number[]){
-    let currentState = {...state};
+function MD5(state: State, words: number[]) {
+    let A = state.A;
+    let B = state.B;
+    let C = state.C;
+    let D = state.D;
 
     for (let i = 0; i < 64; i++) {
-        currentState = performIteration(currentState, i, words);
+        const F = f(B, C, D, i);
+        const g = getCurrentIndex(i);
+        const temp = D;
+        D = C;
+        C = B;
+
+        const sum = (A + F! + K[i] + words[g!]) >>> 0;
+        const rotated = rotateLeft(sum, r[i]);
+        B = (B + rotated) >>> 0;
+        A = temp;
     }
 
     return {
-        A: (state.A + currentState.A) >>> 0,
-        B: (state.B + currentState.B) >>> 0,
-        C: (state.C + currentState.C) >>> 0,
-        D: (state.D + currentState.D) >>> 0
+        A: (state.A + A) >>> 0,
+        B: (state.B + B) >>> 0,
+        C: (state.C + C) >>> 0,
+        D: (state.D + D) >>> 0
     };
-}
-
-function performIteration(currentState: State, i: number, words: number[]): State{
-    const nextBHash = calculateNextBHash(currentState.A, currentState.B, currentState.C, currentState.D, i, words)
-    return { A: currentState.D, B: nextBHash, C: currentState.B, D: currentState.C };
-}
-
-
-function calculateNextBHash(A: number, B: number, C: number , D: number, i: number, words: number[] ){
-    const term = (f(B, C, D, i)! + A + words[getCurrentIndex(i)!]) >>> 0;
-
-    return redBox(term, i, B);
-}
-
-function redBox(value: number, i: number, B: number){
-    const term1 = (value + K[i]) >>> 0;
-
-    const term2 = rotateLeft(term1, r[i])
-
-    return (term2 + B) >>> 0;
 }
 
 function rotateLeft(value: number, shift: number): number {
@@ -171,12 +162,11 @@ function rotateLeft(value: number, shift: number): number {
 
 function toHexString(state: State): string {
     const toLE = (n: number) => {
-        const bytes = [];
+        let out = "";
         for (let i = 0; i < 4; i++) {
-            bytes.push(((n >>> (i * 8)) & 0xFF).toString(16).padStart(2, '0'));
+            out += ((n >>> (i * 8)) & 0xFF).toString(16).padStart(2, "0");
         }
-        return bytes.join('');
+        return out;
     };
-
     return (toLE(state.A) + toLE(state.B) + toLE(state.C) + toLE(state.D)).toUpperCase();
 }
