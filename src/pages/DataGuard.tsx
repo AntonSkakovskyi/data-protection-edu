@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getHashOfMessage } from "../util/md5";
+import {MD5Hasher} from "../util/md5";
 import classes from "../App.module.scss";
 import Input from "../components/Input/Input";
 import { saveSequenceToFile } from "../util/saveSequenceToFile";
@@ -17,32 +17,56 @@ const DataGuard = () => {
     }
 
     function onGenerate() {
-        setIsLoading(true)
+        if (!text) return;
+        setIsLoading(true);
 
-        const result = getHashOfMessage(text);
-        setResult(result);
-        setIsLoading(false)
+        const encoder = new TextEncoder();
+        const messageBytes = encoder.encode(text);
 
+        const hasher = new MD5Hasher();
+        hasher.addChunk(messageBytes);
+        const hash = hasher.finalize();
+
+        setResult(hash);
+        setIsLoading(false);
     }
+
 
     function onFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
         const file = e.target.files?.[0];
         if (!file) return;
 
         setFileName(file.name);
+        setIsLoading(true);
+
+        const hasher = new MD5Hasher();
+        const chunkSize = 1024 * 1024; // 1 MB
+        let offset = 0;
 
         const reader = new FileReader();
 
-        setIsLoading(true)
-
         reader.onload = (ev) => {
-            const content = ev.target?.result as string;
-            const hash = getHashOfMessage(content);
-            setResult(hash);
-            setIsLoading(false)
+            const chunk = new Uint8Array(ev.target?.result as ArrayBuffer);
+            hasher.addChunk(chunk);
+            offset += chunk.byteLength;
+
+            if (offset < file.size) {
+                readNextChunk();
+            } else {
+                const hash = hasher.finalize();
+                setResult(hash);
+                setIsLoading(false);
+            }
         };
-        reader.readAsText(file);
+
+        function readNextChunk() {
+            const slice = file!.slice(offset, offset + chunkSize);
+            reader.readAsArrayBuffer(slice);
+        }
+
+        readNextChunk();
     }
+
 
 
     return (
