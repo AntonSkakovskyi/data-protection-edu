@@ -4,7 +4,7 @@ export function rc5IVGenerator(blockSize: number): Uint8Array {
     const m = Math.pow(2, 30) - 1;
     const a = Math.pow(17, 3);
     const c = 10946;
-    const x = 29;
+    const x = Date.now() % m;
 
     const randomSequence = generateRandomNumberSequence(m, a, c, x, blockSize);
 

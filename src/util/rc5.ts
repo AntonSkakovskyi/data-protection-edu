@@ -1,61 +1,71 @@
-export class RC5Cipher {
+export class RC5 {
     private w: number;
     private r: number;
     private b: number;
-    private S: number[] = [];
     private blockSize: number;
-    private P: number;
-    private Q: number;
+
+    private S: bigint[] = [];
+    private P: bigint;
+    private Q: bigint;
+    private mask: bigint;
+    private wBigInt: bigint;
 
     constructor(w: number = 64, r: number = 8, b: number = 16) {
         this.w = w;
         this.r = r;
         this.b = b;
         this.blockSize = (2 * w) / 8;
+        this.wBigInt = BigInt(w);
 
         if (w === 16) {
-            this.P = 0xB7E1;
-            this.Q = 0x9E37;
+            this.P = 0xB7E1n;
+            this.Q = 0x9E37n;
+            this.mask = 0xFFFFn;
         } else if (w === 32) {
-            this.P = 0xB7E15163;
-            this.Q = 0x9E3779B9;
+            this.P = 0xB7E15163n;
+            this.Q = 0x9E3779B9n;
+            this.mask = 0xFFFFFFFFn;
         } else if (w === 64) {
-            // Для 64-біт використовуємо тільки 32-біт (обмеження JavaScript)
-            this.P = 0xB7E15162;
-            this.Q = 0x9E3779B9;
+            this.P = 0xB7E151628AED2A6Bn;
+            this.Q = 0x9E3779B97F4A7C15n;
+            this.mask = 0xFFFFFFFFFFFFFFFFn;
         } else {
             throw new Error('Unsupported word size');
         }
     }
 
     private setupKey(key: Uint8Array): void {
-        const u = this.w / 8;
-        const c = Math.max(1, Math.ceil(this.b / u));
-        const L: number[] = new Array(c).fill(0);
+        const bytesCountInWord = this.w / 8;
+        const keyLengthInWords = Math.max(1, Math.ceil(this.b / bytesCountInWord));
 
-        // ВИПРАВЛЕНО: Правильна конвертація ключа (little-endian)
+        const L: bigint[] = new Array(keyLengthInWords).fill(0n);
+
         for (let i = 0; i < this.b; i++) {
-            const wordIndex = Math.floor(i / u);
-            const bytePos = i % u;
-            L[wordIndex] = (L[wordIndex] | (key[i] << (bytePos * 8))) >>> 0;
+            const wordIndex = Math.floor(i  / bytesCountInWord);
+            const bytePos = i % bytesCountInWord;
+            L[wordIndex] = L[wordIndex] | (BigInt(key[i]) << BigInt(bytePos * 8));
         }
 
         const t = 2 * (this.r + 1);
         this.S = new Array(t);
         this.S[0] = this.P;
         for (let i = 1; i < t; i++) {
-            this.S[i] = this.addMod(this.S[i - 1], this.Q, this.w);
+            this.S[i] = this.addMod(this.S[i - 1], this.Q);
         }
 
-        let A = 0, B = 0;
+        let A = 0n;
+        let B = 0n;
         let i = 0, j = 0;
-        const iterations = 3 * Math.max(t, c);
+        const iterations = 3 * Math.max(t, keyLengthInWords);
 
         for (let k = 0; k < iterations; k++) {
-            A = this.S[i] = this.rotateLeft(this.addMod(this.addMod(this.S[i], A, this.w), B, this.w), 3, this.w);
-            B = L[j] = this.rotateLeft(this.addMod(this.addMod(L[j], A, this.w), B, this.w), this.addMod(A, B, this.w) % this.w, this.w);
+            A = this.S[i] = this.rotateLeft(this.addMod(this.addMod(this.S[i], A), B), 3n);
+
+            const shiftVal = this.addMod(A, B);
+            B = L[j] = this.rotateLeft(this.addMod(this.addMod(L[j], A), B), shiftVal);
+
             i = (i + 1) % t;
-            j = (j + 1) % c;
+            j = (j + 1) % keyLengthInWords;
         }
     }
 
@@ -64,12 +74,12 @@ export class RC5Cipher {
         let A = this.bytesToWord(block.slice(0, u));
         let B = this.bytesToWord(block.slice(u, 2 * u));
 
-        A = this.addMod(A, this.S[0], this.w);
-        B = this.addMod(B, this.S[1], this.w);
+        A = this.addMod(A, this.S[0]);
+        B = this.addMod(B, this.S[1]);
 
         for (let i = 1; i <= this.r; i++) {
-            A = this.addMod(this.rotateLeft(this.xor(A, B, this.w), B % this.w, this.w), this.S[2 * i], this.w);
-            B = this.addMod(this.rotateLeft(this.xor(B, A, this.w), A % this.w, this.w), this.S[2 * i + 1], this.w);
+            A = this.addMod(this.rotateLeft(this.xor(A, B), B), this.S[2 * i]);
+            B = this.addMod(this.rotateLeft(this.xor(B, A), A), this.S[2 * i + 1]);
         }
 
         const result = new Uint8Array(this.blockSize);
@@ -84,12 +94,15 @@ export class RC5Cipher {
         let B = this.bytesToWord(block.slice(u, 2 * u));
 
         for (let i = this.r; i >= 1; i--) {
-            B = this.xor(this.rotateRight(this.subMod(B, this.S[2 * i + 1], this.w), A % this.w, this.w), A, this.w);
-            A = this.xor(this.rotateRight(this.subMod(A, this.S[2 * i], this.w), B % this.w, this.w), B, this.w);
+            const B_old = this.xor(this.rotateRight(this.subMod(B, this.S[2 * i + 1]), A), A);
+            const A_old = this.xor(this.rotateRight(this.subMod(A, this.S[2 * i]), B_old), B_old);
+
+            A = A_old;
+            B = B_old;
         }
 
-        B = this.subMod(B, this.S[1], this.w);
-        A = this.subMod(A, this.S[0], this.w);
+        B = this.subMod(B, this.S[1]);
+        A = this.subMod(A, this.S[0]);
 
         const result = new Uint8Array(this.blockSize);
         this.wordToBytes(A, u).forEach((byte, idx) => result[idx] = byte);
@@ -140,57 +153,46 @@ export class RC5Cipher {
         return this.removePadding(plaintext);
     }
 
-    private rotateLeft(value: number, shift: number, wordSize: number): number {
-        shift = shift % wordSize;
-        const mask = this.getMask(wordSize);
-        return ((value << shift) | (value >>> (wordSize - shift))) & mask;
+    private rotateLeft(value: bigint, shift: bigint): bigint {
+        const s = (shift % this.wBigInt + this.wBigInt) % this.wBigInt;
+        if (s === 0n) return value;
+        return ((value << s) | (value >> (this.wBigInt - s))) & this.mask;
     }
 
-    private rotateRight(value: number, shift: number, wordSize: number): number {
-        shift = shift % wordSize;
-        const mask = this.getMask(wordSize);
-        return ((value >>> shift) | (value << (wordSize - shift))) & mask;
+    private rotateRight(value: bigint, shift: bigint): bigint {
+        const s = (shift % this.wBigInt + this.wBigInt) % this.wBigInt;
+        if (s === 0n) return value;
+        return ((value >> s) | (value << (this.wBigInt - s))) & this.mask;
     }
 
-    private addMod(a: number, b: number, wordSize: number): number {
-        const mask = this.getMask(wordSize);
-        return ((a >>> 0) + (b >>> 0)) & mask;
+    private addMod(a: bigint, b: bigint): bigint {
+        return (a + b) & this.mask;
     }
 
-    private subMod(a: number, b: number, wordSize: number): number {
-        const mask = this.getMask(wordSize);
-        return ((a >>> 0) - (b >>> 0)) & mask;
+    private subMod(a: bigint, b: bigint): bigint {
+        return (a - b) & this.mask;
     }
 
-    private xor(a: number, b: number, wordSize: number): number {
-        const mask = this.getMask(wordSize);
-        return (a ^ b) & mask;
+    private xor(a: bigint, b: bigint): bigint {
+        return (a ^ b) & this.mask;
     }
 
-    private getMask(wordSize: number): number {
-        if (wordSize >= 32) {
-            return 0xFFFFFFFF;
-        }
-        return (1 << wordSize) - 1;
-    }
-
-    // ВИПРАВЛЕНО: Little-endian конвертація
-    private bytesToWord(bytes: Uint8Array): number {
-        let word = 0;
+    private bytesToWord(bytes: Uint8Array): bigint {
+        let word = 0n;
         for (let i = 0; i < bytes.length; i++) {
-            word = (word | (bytes[i] << (i * 8))) >>> 0;
+            word = word | (BigInt(bytes[i]) << BigInt(i * 8));
         }
         return word;
     }
 
-    // ВИПРАВЛЕНО: Little-endian конвертація
-    private wordToBytes(word: number, numBytes: number): Uint8Array {
+    private wordToBytes(word: bigint, numBytes: number): Uint8Array {
         const bytes = new Uint8Array(numBytes);
         for (let i = 0; i < numBytes; i++) {
-            bytes[i] = (word >>> (i * 8)) & 0xFF;
+            bytes[i] = Number((word >> BigInt(i * 8)) & 0xFFn);
         }
         return bytes;
     }
+
 
     private xorBlocks(block1: Uint8Array, block2: Uint8Array): Uint8Array {
         const result = new Uint8Array(block1.length);
@@ -214,21 +216,15 @@ export class RC5Cipher {
         if (data.length === 0) {
             throw new Error('Cannot remove padding from empty data');
         }
-
         const paddingLength = data[data.length - 1];
-
-        // Валідація padding
         if (paddingLength === 0 || paddingLength > this.blockSize) {
             throw new Error('Invalid padding');
         }
-
-        // Перевірка всіх байтів padding
         for (let i = data.length - paddingLength; i < data.length; i++) {
             if (data[i] !== paddingLength) {
                 throw new Error('Invalid padding bytes');
             }
         }
-
         return data.slice(0, data.length - paddingLength);
     }
 

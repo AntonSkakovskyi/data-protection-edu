@@ -1,4 +1,4 @@
-export class MD5Hasher {
+export class MD5 {
     private A: number = 0x67452301;
     private B: number = 0xefcdab89;
     private C: number = 0x98badcfe;

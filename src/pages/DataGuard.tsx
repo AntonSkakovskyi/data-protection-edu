@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MD5Hasher } from "../util/md5";
+import { MD5 } from "../util/md5";
 import classes from "../App.module.scss";
 import Input from "../components/Input/Input";
 import { saveSequenceToFile } from "../util/saveSequenceToFile";
@@ -41,7 +41,7 @@ const DataGuard = () => {
             const encoder = new TextEncoder();
             const messageBytes = encoder.encode(text);
 
-            const hasher = new MD5Hasher();
+            const hasher = new MD5();
             hasher.addChunk(messageBytes);
             const hash = hasher.finalize();
 
@@ -62,7 +62,7 @@ const DataGuard = () => {
         setFileResult('');
         setIsFileLoading(true);
 
-        const hasher = new MD5Hasher();
+        const hasher = new MD5();
         const chunkSize = 1024 * 1024; // 1 MB
         let offset = 0;
 
@@ -129,7 +129,7 @@ const DataGuard = () => {
         setResultOfComparing(null);
 
         try {
-            const hasher = new MD5Hasher();
+            const hasher = new MD5();
             const chunkSize = 1024 * 1024; // 1 MB
             let offset = 0;
 

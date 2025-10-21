@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { RC5Cipher } from "../util/rc5";
+import { RC5 } from "../util/rc5";
 import { deriveKeyFromPassphrase } from "../util/rc5KeyDerivation";
 import { rc5IVGenerator } from "../util/rc5IVGenerator";
 import classes from "../App.module.scss";
@@ -55,22 +55,15 @@ const RC5CipherComponent = () => {
             const fileBuffer = await file.arrayBuffer();
             const fileData = new Uint8Array(fileBuffer);
 
-            // ВИПРАВЛЕНО: параметр b має бути keyLength, а не передаватись окремо
             const key = deriveKeyFromPassphrase(passphrase, keyLength);
 
-            console.log('Key length:', key.length, 'bytes');
-            console.log('Word size:', wordSize, 'bits');
-            console.log('Rounds:', rounds);
-
-            const cipher = new RC5Cipher(wordSize, rounds, keyLength);
+            const cipher = new RC5(wordSize, rounds, keyLength);
 
             let resultData: Uint8Array;
             let resultFilename: string;
 
             if (operationType === 'encrypt') {
                 const iv = rc5IVGenerator(cipher.getBlockSize());
-                console.log('IV:', iv);
-                console.log('Block size:', cipher.getBlockSize());
 
                 resultData = cipher.encryptCBC(fileData, key, iv);
 
@@ -80,7 +73,6 @@ const RC5CipherComponent = () => {
 
                 setResultMessage(`File encrypted successfully! IV generated and stored in the first block.`);
             } else {
-                console.log('Decrypting file of size:', fileData.length);
 
                 resultData = cipher.decryptCBC(fileData, key);
 
